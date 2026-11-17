@@ -1,20 +1,25 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Handover — Pase de Turno
 
-# Run and deploy your AI Studio app
+Gestión de **pases de novedades de turno** para operación minera (Cerro Negro). Centraliza las tareas y novedades de cada equipo de trabajo al cerrar/abrir turno.
 
-This contains everything you need to run your app locally.
+## Qué hace
 
-View your app in AI Studio: https://ai.studio/apps/ec28bf28-f54c-4bf8-88a1-0422d97ca4d9
+- **Por equipo** (Operaciones, Ingeniería, Mantenimiento, Control de Calidad, Logística, Soporte): identificación del turno (responsable, fecha), tareas/acciones y novedades.
+- **Importación desde Excel** de tareas y novedades, además de carga manual.
+- **Métricas globales** — pases generados, tareas registradas/pendientes/cerradas, distribución por equipo y detalle por responsable.
+- **Asistencia con IA** para resumir y ordenar lo del turno.
 
-## Run Locally
+## Stack
 
-**Prerequisites:**  Node.js
+- **React** + Vite + TypeScript
+- **Appwrite** (backend); también corre en modo sin base de datos
+- **@google/genai** (IA); `xlsx` para importar/exportar
 
+## Correr local
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm install
+npm run dev
+```
+
+**Deploy:** [cerro-negro-handover-plum.vercel.app](https://cerro-negro-handover-plum.vercel.app)
