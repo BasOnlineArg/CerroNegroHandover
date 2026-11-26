@@ -1,17 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { databases, DATABASE_ID, COLLECTIONS, ID, Query } from '../appwrite';
-import { UserProfile, UserRole, ActionLog, TeamConfig } from '../types';
+import { UserProfile, UserRole, ActionLog, TeamConfig, ComplianceConfig, QuarterConfig, WeeksConfig, CompanySettings } from '../types';
 import { useAppConfig, CompanyConfig, DEFAULT_CONFIG } from '../context/AppConfig';
+import { RISK_ITEMS } from '../types';
 
 interface Props {
   isDemo?: boolean;
-}
-
-interface WhitelistEntry {
-  $id: string;
-  email: string;
-  pass: string;
-  role: string;
 }
 
 const addLog = (action: string, details: string) =>
@@ -42,18 +36,13 @@ const TEAM_ICONS = [
 export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
   const { config, saveConfig } = useAppConfig();
   const [users, setUsers] = useState<UserProfile[]>([]);
-  const [whitelist, setWhitelist] = useState<WhitelistEntry[]>([]);
+  const [whitelist, setWhitelist] = useState<any[]>([]);
   const [logs, setLogs] = useState<ActionLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'users' | 'config' | 'logs'>('users');
 
-  const [newUserEmail, setNewUserEmail] = useState('');
-  const [newUserPass, setNewUserPass] = useState('');
-  const [newUserRole, setNewUserRole] = useState<UserRole>(UserRole.OPERATOR);
-  const [isAdding, setIsAdding] = useState(false);
-
-  // Config editor state
-  const [editConfig, setEditConfig] = useState<CompanyConfig>({ ...config, teams: config.teams.map(t => ({ ...t, subteams: [...t.subteams] })) });
+  // Config editor state - deep copy to avoid mutating config directly
+  const [editConfig, setEditConfig] = useState<CompanySettings>(({ ...config, teams: config.teams.map(t => ({ ...t, subteams: [...t.subteams] })) }));
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
   const [newSubteamInputs, setNewSubteamInputs] = useState<Record<string, string>>({});
@@ -62,7 +51,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
     setEditConfig({ ...config, teams: config.teams.map(t => ({ ...t, subteams: [...t.subteams] })) });
   }, [config]);
 
-  const loadAll = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [usersRes, whitelistRes, logsRes] = await Promise.all([
@@ -77,6 +66,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
         displayName: d.displayName,
         role: d.role as UserRole,
         createdAt: d.createdAt || d.$createdAt,
+        rosterId: d.rosterId,
       })));
 
       setWhitelist(whitelistRes.documents.map(d => ({
@@ -102,9 +92,9 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
   }, []);
 
   useEffect(() => {
-    if (!isDemo) loadAll();
+    if (!isDemo) loadData();
     else setLoading(false);
-  }, [isDemo, loadAll]);
+  }, [isDemo, loadData]);
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +110,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
       setNewUserEmail('');
       setNewUserPass('');
       alert('Usuario agregado correctamente a la lista blanca.');
-      await loadAll();
+      await loadData();
     } catch (error) {
       console.error('Error adding user:', error);
       alert('Error al agregar usuario.');
@@ -129,7 +119,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
     }
   };
 
-  const handleUpdateWhitelistPass = async (entry: WhitelistEntry, newPass: string) => {
+  const handleUpdateWhitelistPass = async (entry: any, newPass: string) => {
     try {
       await databases.updateDocument(DATABASE_ID, COLLECTIONS.WHITELIST, entry.$id, { pass: newPass });
       await addLog('WHITELIST_PASS_UPDATE', `Actualizada clave de ${entry.email}`);
@@ -138,22 +128,22 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
     }
   };
 
-  const handleUpdateWhitelistRole = async (entry: WhitelistEntry, newRole: UserRole) => {
+  const handleUpdateWhitelistRole = async (entry: any, newRole: UserRole) => {
     try {
       await databases.updateDocument(DATABASE_ID, COLLECTIONS.WHITELIST, entry.$id, { role: newRole });
       await addLog('WHITELIST_UPDATE', `Actualizado rol de ${entry.email} a ${newRole}`);
-      await loadAll();
+      await loadData();
     } catch (error) {
       console.error('Error updating role:', error);
     }
   };
 
-  const handleDeleteWhitelist = async (entry: WhitelistEntry) => {
+  const handleDeleteWhitelist = async (entry: any) => {
     if (!window.confirm(`¿Está seguro de eliminar a ${entry.email} de la lista blanca?`)) return;
     try {
       await databases.deleteDocument(DATABASE_ID, COLLECTIONS.WHITELIST, entry.$id);
       await addLog('WHITELIST_DELETE', `Eliminado ${entry.email} de la lista blanca`);
-      await loadAll();
+      await loadData();
     } catch (error) {
       console.error('Error deleting whitelist entry:', error);
     }
@@ -163,7 +153,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
     try {
       await databases.updateDocument(DATABASE_ID, COLLECTIONS.USERS, userId, { role: newRole });
       await addLog('ROLE_CHANGE', `Cambiado rol de usuario ${userId} a ${newRole}`);
-      await loadAll();
+      await loadData();
     } catch (error) {
       console.error('Error changing role:', error);
     }
@@ -174,7 +164,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
     try {
       await databases.deleteDocument(DATABASE_ID, COLLECTIONS.USERS, userId);
       await addLog('USER_DELETE', `Eliminado usuario ${userId}`);
-      await loadAll();
+      await loadData();
     } catch (error) {
       console.error('Error deleting user:', error);
     }
@@ -243,7 +233,7 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
           </button>
         ))}
         <div className="flex-1 flex justify-end items-center pb-1">
-          <button onClick={loadAll} className="bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-lg hover:bg-slate-700 transition">
+          <button onClick={loadData} className="bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-lg hover:bg-slate-700 transition">
             <i className="fa-solid fa-arrows-rotate mr-2"></i>Actualizar
           </button>
         </div>
@@ -252,22 +242,128 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
       {/* Config tab */}
       {activeTab === 'config' && (
         <div className="space-y-8">
-          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-8">
-            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-6 flex items-center gap-3">
-              <i className="fa-solid fa-building text-blue-600"></i> Nombre de la Empresa
+          {/* Compliance Section */}
+          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-6">
+            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-4 flex items-center gap-3">
+              <i className="fa-solid fa-target text-blue-600"></i> Configuración de Cumplimiento
             </h2>
-            <input
-              className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
-              value={editConfig.companyName}
-              onChange={e => setEditConfig(c => ({ ...c, companyName: e.target.value }))}
-              placeholder="Nombre de tu empresa u organización"
-            />
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Tipo de cumplimiento</label>
+                <select
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                  onChange={e => setEditConfig(c => ({ ...c, compliance: { ...c.compliance, type: e.target.value as ComplianceType } }))}
+                >
+                  <option value="programadas" selected={config.compliance.type === 'programadas'}>programadas</option>
+                  <option value="programadas + reprogramadas" selected={config.compliance.type === 'programadas + reprogramadas'}>programadas + reprogramadas</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Porcentaje de target</label>
+                <input
+                  type="number"
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={config.compliance.targetPercentage}
+                  onChange={e => setEditConfig(c => ({ ...c, compliance: { ...c.compliance, targetPercentage: parseInt(e.target.value) || 80 } }))}
+                  placeholder="80"
+                />
+              </div>
+            </div>
           </section>
 
-          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-8">
-            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-6 flex items-center gap-3">
-              <i className="fa-solid fa-people-group text-blue-600"></i> Equipos de Trabajo
+          {/* Quarters Section */}
+          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-6">
+            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-4 flex items-center gap-3">
+              <i className="fa-solid fa-calendar-text text-blue-600"></i> Órdenes por Quarter (Medioambiente)
             </h2>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Target Q1</label>
+                <input
+                  type="number"
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={editConfig.quarters.q1Target}
+                  onChange={e => setEditConfig(c => ({ ...c, quarters: { ...c.quarters, q1Target: parseInt(e.target.value) || 0 } }))}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Target Q2</label>
+                <input
+                  type="number"
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={editConfig.quarters.q2Target}
+                  onChange={e => setEditConfig(c => ({ ...c, quarters: { ...c.quarters, q2Target: parseInt(e.target.value) || 0 } }))}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4 mt-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Target Q3</label>
+                <input
+                  type="number"
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={editConfig.quarters.q3Target}
+                  onChange={e => setEditConfig(c => ({ ...c, quarters: { ...c.quarters, q3Target: parseInt(e.target.value) || 0 } }))}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Target Q4</label>
+                <input
+                  type="number"
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  value={editConfig.quarters.q4Target}
+                  onChange={e => setEditConfig(c => ({ ...c, quarters: { ...c.quarters, q4Target: parseInt(e.target.value) || 0 } }))}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Weeks Section */}
+          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-6">
+            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-4 flex items-center gap-3">
+              <i className="fa-solid fa-number text-blue-600"></i> Semanas por Año
+            </h2>
+            <p className="text-[10px] text-slate-500 mb-4">Para 2027 y en adelante, define cuántas semanas tiene el año</p>
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Cantidad de semanas</label>
+              <input
+                type="number"
+                className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                value={editConfig.weeks.weeksPerYear}
+                onChange={e => setEditConfig(c => ({ ...c, weeks: { ...c.weeks, weeksPerYear: parseInt(e.target.value) || 52 } }))}
+                placeholder="52"
+              />
+            </div>
+          </section>
+
+          {/* Teams Section */}
+          <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-6">
+            <h2 className="text-lg font-black uppercase tracking-tight text-slate-800 mb-4 flex items-center gap-3">
+              <i className="fa-solid fa-building text-blue-600"></i> Equipos de Trabajo
+            </h2>
+            <p className="text-[10px] text-slate-500 mb-4">Configura los equipos y sub-equipos. Cada equipo puede tener un rosterId para el sistema 14x14.</p>
+
+            <section className="bg-white rounded-3xl shadow-xl border border-slate-200 p-4">
+              <h3 className="text-xs font-black uppercase tracking-tight text-slate-800 mb-3 flex items-center gap-2">
+                <i className="fa-solid fa-user-group text-blue-600"></i> Agregar Nuevo Equipo
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <input
+                  className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  placeholder="Nombre del nuevo equipo..."
+                  value={newTeamName}
+                  onChange={e => setNewTeamName(e.target.value)}
+                />
+                <button onClick={addTeam} className="bg-slate-900 text-white text-[10px] font-black px-5 py-3 rounded-xl hover:bg-slate-700 transition uppercase tracking-widest">
+                  + Agregar Equipo
+                </button>
+              </div>
+            </section>
+
             <div className="space-y-4">
               {editConfig.teams.map(team => (
                 <div key={team.id} className="border border-slate-200 rounded-2xl p-5 space-y-3">
@@ -285,9 +381,6 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
                       onChange={e => updateTeam(team.id, { name: e.target.value })}
                       placeholder="Nombre del equipo"
                     />
-                    <button onClick={() => removeTeam(team.id)} className="text-red-400 hover:text-red-600 transition p-2">
-                      <i className="fa-solid fa-trash text-sm"></i>
-                    </button>
                   </div>
                   <div className="pl-2">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Sub-equipos</p>
@@ -314,180 +407,27 @@ export const AdminPanel: React.FC<Props> = ({ isDemo }) => {
                       </button>
                     </div>
                   </div>
+                  <div className="mt-3">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Roster ID</label>
+                    <input
+                      className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      value={team.rosterId || ''}
+                      onChange={e => updateTeam(team.id, { rosterId: e.target.value }) }
+                      placeholder="ID del roster 14x14 (ej. R01, Equipos-1, etc.)"
+                    />
+                  </div>
                 </div>
               ))}
             </div>
-            <div className="flex gap-3 mt-4">
-              <input
-                className="flex-1 border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:border-blue-400"
-                placeholder="Nombre del nuevo equipo..."
-                value={newTeamName}
-                onChange={e => setNewTeamName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && addTeam()}
-              />
-              <button onClick={addTeam} className="bg-slate-900 text-white text-[10px] font-black px-5 py-3 rounded-xl hover:bg-slate-700 transition uppercase tracking-widest">
-                + Agregar Equipo
+
+            <div className="flex justify-end">
+              <button onClick={handleSaveConfig} disabled={isSavingConfig}
+                className="bg-blue-600 text-white px-10 py-4 rounded-2xl font-black uppercase text-sm hover:bg-blue-700 transition shadow-xl shadow-blue-500/20 active:scale-95 disabled:opacity-50 flex items-center gap-3">
+                {isSavingConfig ? <><i className="fa-solid fa-spinner fa-spin"></i> Guardando...</> : <><i className="fa-solid fa-floppy-disk"></i> Guardar Configuración</>}
               </button>
             </div>
           </section>
-
-          <div className="flex justify-end">
-            <button onClick={handleSaveConfig} disabled={isSavingConfig}
-              className="bg-blue-600 text-white px-10 py-4 rounded-2xl font-black uppercase text-sm hover:bg-blue-700 transition shadow-xl shadow-blue-500/20 active:scale-95 disabled:opacity-50 flex items-center gap-3">
-              {isSavingConfig ? <><i className="fa-solid fa-spinner fa-spin"></i> Guardando...</> : <><i className="fa-solid fa-floppy-disk"></i> Guardar Configuración</>}
-            </button>
-          </div>
         </div>
-      )}
-
-      {/* Users tab */}
-      {activeTab === 'users' && <div className="space-y-10">
-
-      {/* Add User Form */}
-      <section className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
-        <div className="bg-blue-600 px-8 py-6 text-white">
-          <h2 className="text-xl font-black uppercase tracking-tight">Agregar Nuevo Usuario</h2>
-          <p className="text-[10px] text-blue-100 font-bold uppercase tracking-widest mt-1">Autorizar acceso al sistema</p>
-        </div>
-        <form onSubmit={handleAddUser} className="p-8 grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
-          <div>
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Email</label>
-            <input type="email" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)}
-              className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-3 text-sm focus:border-blue-500 focus:ring-0 transition"
-              placeholder="usuario@empresa.com" required />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Clave</label>
-            <input type="text" value={newUserPass} onChange={(e) => setNewUserPass(e.target.value)}
-              className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-3 text-sm focus:border-blue-500 focus:ring-0 transition"
-              placeholder="Contraseña" required />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Rol</label>
-            <select value={newUserRole} onChange={(e) => setNewUserRole(e.target.value as UserRole)}
-              className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-3 text-sm focus:border-blue-500 focus:ring-0 transition uppercase font-bold">
-              {Object.values(UserRole).map(role => <option key={role} value={role}>{ROLE_LABELS[role] || role}</option>)}
-            </select>
-          </div>
-          <button type="submit" disabled={isAdding}
-            className="bg-blue-600 text-white py-4 px-6 rounded-xl font-black uppercase text-[10px] hover:bg-blue-700 transition shadow-lg shadow-blue-900/20 disabled:opacity-50">
-            {isAdding ? 'Agregando...' : 'Autorizar Usuario'}
-          </button>
-        </form>
-      </section>
-
-      {/* Whitelist Table */}
-      <section className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
-        <div className="bg-slate-900 px-8 py-6 text-white">
-          <h2 className="text-xl font-black uppercase tracking-tight">Lista Blanca de Acceso</h2>
-          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Usuarios autorizados para ingresar</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-100">
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Email</th>
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Clave</th>
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Rol</th>
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-50">
-              {whitelist.map(entry => (
-                <tr key={entry.$id} className="hover:bg-slate-50/50 transition">
-                  <td className="px-8 py-4"><span className="text-xs font-bold text-slate-700">{entry.email}</span></td>
-                  <td className="px-8 py-4">
-                    <input type="text" defaultValue={entry.pass}
-                      onBlur={(e) => { if (e.target.value !== entry.pass) handleUpdateWhitelistPass(entry, e.target.value); }}
-                      className="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs font-mono w-32 focus:ring-1 focus:ring-blue-500" />
-                  </td>
-                  <td className="px-8 py-4">
-                    <select value={entry.role} onChange={(e) => handleUpdateWhitelistRole(entry, e.target.value as UserRole)}
-                      className="bg-slate-100 border-none rounded-lg text-[10px] font-black uppercase px-3 py-2 focus:ring-2 focus:ring-blue-500">
-                      {Object.values(UserRole).map(role => <option key={role} value={role}>{ROLE_LABELS[role] || role}</option>)}
-                    </select>
-                  </td>
-                  <td className="px-8 py-4">
-                    <button onClick={() => handleDeleteWhitelist(entry)} className="text-red-500 hover:text-red-700 transition p-2">
-                      <i className="fa-solid fa-user-minus"></i>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Active Users */}
-      <section className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
-        <div className="bg-slate-900 px-8 py-6 text-white">
-          <h2 className="text-xl font-black uppercase tracking-tight">Perfiles de Usuario Activos</h2>
-          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Usuarios que ya han iniciado sesión</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-100">
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Usuario</th>
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Rol Actual</th>
-                <th className="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-50">
-              {users.map(u => (
-                <tr key={u.uid} className="hover:bg-slate-50/50 transition">
-                  <td className="px-8 py-4">
-                    <p className="text-sm font-black text-slate-800">{u.displayName || 'Sin nombre'}</p>
-                    <p className="text-[10px] font-bold text-slate-500 uppercase">{u.email}</p>
-                  </td>
-                  <td className="px-8 py-4">
-                    <select value={u.role} onChange={(e) => handleRoleChange(u.uid, e.target.value as UserRole)}
-                      className="bg-slate-100 border-none rounded-lg text-[10px] font-black uppercase px-3 py-2 focus:ring-2 focus:ring-blue-500">
-                      {Object.values(UserRole).map(role => <option key={role} value={role}>{ROLE_LABELS[role] || role}</option>)}
-                    </select>
-                  </td>
-                  <td className="px-8 py-4 text-center">
-                    <button onClick={() => handleDeleteUser(u.uid)} className="text-red-500 hover:text-red-700 transition p-2" title="Eliminar Perfil">
-                      <i className="fa-solid fa-trash-can"></i>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      </div>}
-
-      {/* Logs tab */}
-      {activeTab === 'logs' && (
-        <section className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
-          <div className="bg-slate-900 px-8 py-6 text-white">
-            <h2 className="text-xl font-black uppercase tracking-tight">Log de Acciones</h2>
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Historial de auditoría del sistema</p>
-          </div>
-          <div className="max-h-[600px] overflow-y-auto p-6 space-y-3 bg-slate-50/50">
-            {logs.map(log => (
-              <div key={log.id} className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex items-start gap-4">
-                <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center text-slate-500 shrink-0">
-                  <i className="fa-solid fa-clock-rotate-left"></i>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[9px] font-black text-blue-600 uppercase tracking-widest">{log.action}</span>
-                    <span className="text-[9px] font-bold text-slate-400">
-                      {log.timestamp ? new Date(log.timestamp as string).toLocaleString('es-AR') : 'Reciente'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-700 font-medium">{log.details}</p>
-                  <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase">Por: {log.userEmail || 'Sistema'}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
     </div>
   );

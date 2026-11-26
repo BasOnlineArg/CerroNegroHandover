@@ -38,6 +38,7 @@ export interface UserProfile {
   displayName: string;
   role: UserRole;
   createdAt: any;
+  rosterId?: string; // ID del roster 14x14 al que pertenece
 }
 
 export interface ActionLog {
@@ -100,4 +101,36 @@ export interface HandoverEntry {
   author: string;
   frmRisks: string[];
   uid: string;
+}
+
+// Configuración de cumplimiento
+export enum ComplianceType {
+  PROGRAMADAS = "programadas",
+  PROGRAMADAS_REPROGRAMADAS = "programadas + reprogramadas"
+}
+
+export interface ComplianceConfig {
+  type: ComplianceType;
+  targetPercentage: number; // ej. 80 para 80%
+}
+
+// Configuración de quarters (órdenes por quarter para medioambiente)
+export interface QuarterConfig {
+  q1Target: number; // Órdenes objetivo quarter 1
+  q2Target: number; // Órdenes objetivo quarter 2
+  q3Target: number; // Órdenes objetivo quarter 3
+  q4Target: number; // Órdenes objetivo quarter 4
+}
+
+// Configuración de semanas por año (para 2027 en adelante)
+export interface WeeksConfig {
+  weeksPerYear: number; // Cantidad de semanas (52, 53, etc.)
+}
+
+// Configuración de empresa completa
+export interface CompanySettings {
+  compliance: ComplianceConfig;
+  quarters: QuarterConfig;
+  weeks: WeeksConfig;
+  teams: Array<{ id: string; name: string; icon: string; subteams: string[]; rosterId?: string }>;
 }

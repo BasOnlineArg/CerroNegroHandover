@@ -1,6 +1,5 @@
-
 import React, { useState, useEffect, useCallback } from 'react';
-import { HandoverEntry, UserRole, UserProfile } from './types';
+import { HandoverEntry, UserRole, UserProfile, ComplianceConfig, QuarterConfig, WeeksConfig } from './types';
 import { HandoverForm } from './components/HandoverForm';
 import { KPISection } from './components/KPISection';
 import { HistoryDetails } from './components/HistoryDetails';
@@ -16,7 +15,7 @@ import { useAppConfig } from './context/AppConfig';
 
 const KPIS_VIEW = '__KPIS__';
 
-type AnyUser = AppwriteUser | { $id: string; email: string; name: string };
+type AnyUser = AppwriteUser | { $id: string; email: string; name: string; rosterId?: string };
 
 const docToHandoverEntry = (doc: any): HandoverEntry => ({
   id: doc.$id,
@@ -29,12 +28,17 @@ const docToHandoverEntry = (doc: any): HandoverEntry => ({
   notifications: typeof doc.notifications === 'string' ? JSON.parse(doc.notifications || '[]') : (doc.notifications ?? []),
   generalNotes: doc.generalNotes || '',
   author: doc.author,
-  frmRisks: doc.frmRisks ?? [],
   uid: doc.uid,
+  // Agregar rosterId si viene del usuario
+  ...(doc.rosterId && { rosterId: doc.rosterId }),
 });
 
 const App: React.FC = () => {
-  const { config } = useAppConfig();
+  const { config, isLoadingConfig } = useAppConfig();
+  const complianceConfig = config.compliance;
+  const weeksConfig = config.weeks;
+  const quartersConfig = config.quarters;
+  
   const [activeFleet, setActiveFleet] = useState<string>('');
   const [history, setHistory] = useState<HandoverEntry[]>([]);
   const [selectedEntry, setSelectedEntry] = useState<HandoverEntry | null>(null);
@@ -53,78 +57,6 @@ const App: React.FC = () => {
     if (fleet === 'ADMIN') return role === UserRole.ADMIN;
     return true; // all authenticated users see all teams
   };
-
-  const resolveRoleFromWhitelist = async (email: string): Promise<UserRole> => {
-    const superAdmins = ['spalmatw@gmail.com', 'admin@empresa.com'];
-    if (superAdmins.includes(email.toLowerCase())) return UserRole.ADMIN;
-
-    try {
-      const result = await databases.listDocuments(DATABASE_ID, COLLECTIONS.WHITELIST, [
-        Query.equal('email', email.toLowerCase())
-      ]);
-      if (result.documents.length > 0) return result.documents[0].role as UserRole;
-    } catch { /* fall through to local */ }
-
-    const local = INITIAL_WHITELIST.find(w => w.email.toLowerCase() === email.toLowerCase());
-    return local ? local.role : UserRole.VIEWER;
-  };
-
-  const loadUserProfile = useCallback(async (appwriteUser: AppwriteUser) => {
-    try {
-      const doc = await databases.getDocument(DATABASE_ID, COLLECTIONS.USERS, appwriteUser.$id);
-      const profile: UserProfile = {
-        uid: doc.$id,
-        email: doc.email,
-        displayName: doc.displayName || appwriteUser.name || appwriteUser.email.split('@')[0],
-        role: doc.role as UserRole,
-        createdAt: doc.createdAt || doc.$createdAt,
-      };
-      setUserProfile(profile);
-      if (!activeFleet) {
-        setActiveFleet(config.teams[0]?.name || '');
-      }
-    } catch {
-      // Profile doesn't exist yet — create it
-      const role = await resolveRoleFromWhitelist(appwriteUser.email);
-      const profile: UserProfile = {
-        uid: appwriteUser.$id,
-        email: appwriteUser.email,
-        displayName: appwriteUser.name || appwriteUser.email.split('@')[0],
-        role,
-        createdAt: new Date().toISOString(),
-      };
-      try {
-        await databases.createDocument(DATABASE_ID, COLLECTIONS.USERS, appwriteUser.$id, profile);
-      } catch (e: any) {
-        if (e.code !== 409) console.error('Profile create error:', e);
-      }
-      setUserProfile(profile);
-    }
-  }, [activeFleet]);
-
-  // Auth state check on mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (loading) {
-        setLoadingTimeout(true);
-        console.warn('Auth timeout.');
-      }
-    }, 5000);
-
-    account.get()
-      .then(async (appwriteUser) => {
-        setUser(appwriteUser);
-        await loadUserProfile(appwriteUser);
-        setLoading(false);
-      })
-      .catch(() => {
-        setUser(null);
-        setUserProfile(null);
-        setLoading(false);
-      });
-
-    return () => clearTimeout(timer);
-  }, []);
 
   // Handover data: initial load + realtime
   const loadHandovers = useCallback(async (profile: UserProfile) => {
@@ -155,7 +87,7 @@ const App: React.FC = () => {
     });
 
     return () => { unsubscribe(); };
-  }, [user, userProfile, isDemo]);
+  }, [user, userProfile, isDemo, loadHandovers]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,13 +152,66 @@ const App: React.FC = () => {
     }
   };
 
-  const handleGoogleLogin = () => {
-    setLoginError(null);
-    setIsLoggingIn(true);
-    // Redirects the page — no async/await needed
-    signInWithGoogle();
-  };
+  const loadUserProfile = useCallback(async (appwriteUser: AppwriteUser) => {
+    try {
+      const doc = await databases.getDocument(DATABASE_ID, COLLECTIONS.USERS, appwriteUser.$id);
+      const profile: UserProfile = {
+        uid: doc.$id,
+        email: doc.email,
+        displayName: doc.displayName || appwriteUser.name || appwriteUser.email.split('@')[0],
+        role: doc.role as UserRole,
+        createdAt: doc.createdAt || doc.$createdAt,
+        rosterId: doc.rosterId,
+      };
+      setUserProfile(profile);
+      if (!activeFleet) {
+        setActiveFleet(config.teams[0]?.name || '');
+      }
+    } catch {
+      // Profile doesn't exist yet — create it
+      const role = await resolveRoleFromWhitelist(appwriteUser.email);
+      const profile: UserProfile = {
+        uid: appwriteUser.$id,
+        email: appwriteUser.email,
+        displayName: appwriteUser.name || appwriteUser.email.split('@')[0],
+        role,
+        createdAt: new Date().toISOString(),
+        rosterId: undefined,
+      };
+      try {
+        await databases.createDocument(DATABASE_ID, COLLECTIONS.USERS, appwriteUser.$id, profile);
+      } catch (e: any) {
+        if (e.code !== 409) console.error('Profile create error:', e);
+      }
+      setUserProfile(profile);
+    }
+  }, []);
 
+  // Auth state check on mount
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (loading) {
+        setLoadingTimeout(true);
+        console.warn('Auth timeout.');
+      }
+    }, 5000);
+
+    account.get()
+      .then(async (appwriteUser) => {
+        setUser(appwriteUser);
+        await loadUserProfile(appwriteUser);
+        setLoading(false);
+      })
+      .catch(() => {
+        setUser(null);
+        setUserProfile(null);
+        setLoading(false);
+      });
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Handover form submit
   const handleHandoverSubmit = async (entry: any) => {
     if (!user) return;
 
